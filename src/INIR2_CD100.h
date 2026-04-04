@@ -1,13 +1,13 @@
-#ifndef INIR_CD100_H
-#define INIR_CD100_H
+#ifndef INIR2_CD100_H
+#define INIR2_CD100_H
 
 #include <Arduino.h>
-#include "INIR_CD100_Commands.h"
+#include "INIR2_CD100_Commands.h"
 
-class INIR_CD100
+class INIR2_CD100
 {
 public:
-    INIR_CD100(HardwareSerial& serial);
+    INIR2_CD100(HardwareSerial& serial);
 
     bool startup(unsigned long baud);
     bool setOnDemandMode();

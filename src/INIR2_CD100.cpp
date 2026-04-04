@@ -1,16 +1,16 @@
-#include "INIR_CD100.h"
+#include "INIR2_CD100.h"
 
-INIR_CD100::INIR_CD100(HardwareSerial& serial)
+INIR2_CD100::INIR2_CD100(HardwareSerial& serial)
 : _serial(serial) {}
 
-bool INIR_CD100::sendCommand(const char cmd) {
+bool INIR2_CD100::sendCommand(const char cmd) {
     _serial->print("[");
     _serial->print(cmd);
     _serial->print("]");
     return waitAck();
 }
 
-bool INIR_CD100::waitAck(uint32_t timeout) {
+bool INIR2_CD100::waitAck(uint32_t timeout) {
     uint32_t start = millis();
     
     while (millis() - start < timeout)
@@ -28,7 +28,7 @@ bool INIR_CD100::waitAck(uint32_t timeout) {
     return false; // invalid response
 }
 
-bool INIR_CD100::startup(unsigned long baud) {
+bool INIR2_CD100::startup(unsigned long baud) {
     _serial.begin(baud, SERIAL_8N2);
     delay(1000);
 
@@ -42,12 +42,12 @@ bool INIR_CD100::startup(unsigned long baud) {
     delay(100);
 }
 
-bool INIR_CD100::enterConfig()
+bool INIR2_CD100::enterConfig()
 {
     return sendCommand(CMD_ENTER_CONFIG);
 }
 
-bool INIR_CD100::setOnDemandMode()
+bool INIR2_CD100::setOnDemandMode()
 {
     if (enterConfig())
         delay(50);
@@ -56,7 +56,7 @@ bool INIR_CD100::setOnDemandMode()
         return false;
 }
 
-bool INIR_CD100::readFrame(uint32_t& ppm) {
+bool INIR2_CD100::readFrame(uint32_t& ppm) {
 
     if (_serial->read() != '[') return false;
     
@@ -74,7 +74,7 @@ bool INIR_CD100::readFrame(uint32_t& ppm) {
     return true;
 }
 
-uint32_t INIR_CD100::readUint32()
+uint32_t INIR2_CD100::readUint32()
 {
     uint32_t value = 0;
 
@@ -87,7 +87,7 @@ uint32_t INIR_CD100::readUint32()
     return value;
 }
 
-float INIR_CD100::readFloat32()
+float INIR2_CD100::readFloat32()
 {
     uint32_t raw = readUint32();   // reuse helper
 
@@ -97,6 +97,6 @@ float INIR_CD100::readFloat32()
     return value;
 }
 
-bool INIR_CD100::readData(uint32_t& ppm) {
+bool INIR2_CD100::readData(uint32_t& ppm) {
     return readFrame(ppm);  // if else depending on current mode
 }
