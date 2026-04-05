@@ -7,15 +7,78 @@
 class INIR2_CD100
 {
 public:
-    INIR2_CD100(HardwareSerial& serial);
+    static constexpr float multiplier_conc = 1e4f;
+    static constexpr float multiplier_coeff = 1e6f;
+    static constexpr float multiplier_avg = 1e6f;
+    static constexpr float multiplier_zero_span = 1e6f;
+    static constexpr float multiplier_offset = 1e4f;
+    static constexpr float multiplier_temp = 1e1f;
+    struct Settings
+    {
+        // read and write parameters
+        uint32_t sensor_type = 23;
+        uint32_t gas_type = 3;
+        uint32_t conc_range = 100;
+        float high_span_gas_conc = 100.0f;
+        float low_span_gas_conc = 2.0f;
+        float a_coeff_low_range = 0.2670f;
+        float a_coeff_mid_range = 0.0563f;
+        float a_coeff_high_range = 0.0563f;
+        float n_coeff_low_conc = 0.7250f;
+        float n_coeff_mid_conc = 0.4970f;
+        float n_coeff_high_conc = 0.4970f;
+        float betaneg_coeff_low_range = -0.137f;
+        float betaneg_coeff_mid_range = -0.137f;
+        float betaneg_coeff_high_range = -0.137f;
+        float betapos_coeff_low_range = -0.106f;
+        float betapos_coeff_mid_range = -0.106f;
+        float betapos_coeff_high_range = -0.106f;
+        float alphaneg_coeff = 0.000235f;
+        float alphapos_coeff = 0.000363f;
+        uint32_t averaging = 12;
+        uint32_t baud_rate = 38400;
+        uint32_t current_conc_range = 0;
+        uint32_t customer_calibration_time = 123032;
+        uint32_t customer_calibration_date = 240615;
 
+        // read-only parameters (overwriting will have no effect)
+        uint32_t serial_number = 240614001;
+        uint32_t time_delay_ms = 25;
+        uint32_t firmware_version = 201;
+        float Act_1s_Average_Calibrate = 0.001200f;
+        float Ref_1s_Average_Calibrate = 0.001200f;
+        float zero = 1.0f;
+        float span = 4.0f;
+        float offset = 0.0f;
+        uint32_t calibration_temperature = 2931;
+
+        uint32_t val_crc = 0;
+        uint32_t Inv_crc = 0;
+    };
+    struct SensorData   // TODO: check if all vars are really uint32
+    {
+        uint32_t gas_ppm;
+        uint32_t faults;
+        uint32_t temperature;
+        uint32_t crc;
+        uint32_t crc_inv;
+
+        // extra parameters used in ENGINEERING and ON-DEMAND mode
+        uint32_t refAvg;    // Reference 1 sec Average value
+        uint32_t activeAvg;
+    };
+
+    INIR2_CD100(HardwareSerial& serial);
     bool startup(unsigned long baud);
     bool setOnDemandMode();
-    
     bool readData(uint32_t& ppm);
+    SensorData getSensorData() const;
+    float analogOutputValue(float DACvolts); // TODO: implement analog readout (see pg 22,23)
     
-    private:
+private:
     HardwareSerial* _serial;
+
+    SensorData _data;
     
     bool enterConfig();
     bool sendCommand(const char cmd);
@@ -23,6 +86,7 @@ public:
     bool readFrame(uint32_t& ppm);
     uint32_t readUint32();
     float readFloat32();
+    uint32_t calcCRC(); // TODO: implement crc
 };
 
 #endif

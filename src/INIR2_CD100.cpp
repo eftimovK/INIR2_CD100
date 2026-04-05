@@ -7,6 +7,7 @@ bool INIR2_CD100::sendCommand(const char cmd) {
     _serial->print("[");
     _serial->print(cmd);
     _serial->print("]");
+    
     return waitAck();
 }
 
@@ -99,4 +100,9 @@ float INIR2_CD100::readFloat32()
 
 bool INIR2_CD100::readData(uint32_t& ppm) {
     return readFrame(ppm);  // if else depending on current mode
+}
+
+SensorData& INIR_CD100::getSensorData()
+{
+    return _data;
 }
