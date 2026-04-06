@@ -11,36 +11,25 @@ bool INIR2_CD100::sendCommand(const char cmd) {
     return waitAck();
 }
 
-bool INIR2_CD100::waitAck(uint32_t timeout) {
-    uint32_t start = millis();
-    
-    while (millis() - start < timeout)
-    {
-        if (_serial->available())
-        {
-            char buf[4];
-            _serial->readBytes(buf, 4);
+bool INIR2_CD100::waitAck() {
+    uint32_t ackBytes;
+    if (!readUint32(ackBytes)) return false;
 
-            if (memcmp(buf, "[AK]", 4) == 0) return true;
-            if (memcmp(buf, "[NA]", 4) == 0) return false;
-        }
-    }
-
-    return false; // invalid response
+    return (ackBytes == AK);
 }
 
 bool INIR2_CD100::startup(unsigned long baud) {
     _serial->begin(baud, SERIAL_8N2);
     delay(1000);
 
-    sendCommand(CMD_RESET_SOFTWARE);
-    delay(100);
-
     enterConfig();
-    delay(100);
+    delay(50);
+
+    readSettings();
+    delay(50);
     
-    sendCommand(CMD_ON_DEMAND_MODE);
-    delay(100);
+    sendCommand(CMD_ENGINEERING_MODE);
+    delay(50);
 }
 
 bool INIR2_CD100::enterConfig()
@@ -64,8 +53,10 @@ bool INIR2_CD100::readFrame(uint32_t& ppm) {
     
     // TODO: create readFrame fcn for each mode
     // or differentiate here
-    uint32_t value = readUint32();
-    uint32_t crc   = readUint32();
+    uint32_t value;
+    if (!readUint32(value)) return false;
+    uint32_t crc;
+    if (!readUint32(crc)) return false;
 
     if (_serial->read() != ']') return false;
 
@@ -76,34 +67,79 @@ bool INIR2_CD100::readFrame(uint32_t& ppm) {
     return true;
 }
 
-uint32_t INIR2_CD100::readUint32()
+bool INIR2_CD100::readUint32(uint32_t& value, uint32_t timeout)
 {
-    uint32_t value = 0;
+    uint8_t buffer[4];
 
-    for (int i = 0; i < 4; i++)
-    {
-        if (!_serial->available()) return 0; // or handle error properly
-        value = (value << 8) | _serial->read();
-    }
+    _serial->setTimeout(timeout);
+    size_t n = _serial->readBytes(buffer, 4);
 
-    return value;
-}
+    if (n != 4) return false;
 
-float INIR2_CD100::readFloat32()
-{
-    uint32_t raw = readUint32();   // reuse helper
+    value = ((uint32_t)buffer[0] << 24) |
+            ((uint32_t)buffer[1] << 16) |
+            ((uint32_t)buffer[2] << 8)  |
+            ((uint32_t)buffer[3]);
 
-    float value;
-    memcpy(&value, &raw, sizeof(float));
-
-    return value;
+    log[idxLog++] = "readUint32 success";
+    return true;
 }
 
 bool INIR2_CD100::readData(uint32_t& ppm) {
     return readFrame(ppm);  // if else depending on current mode
 }
 
-INIR2_CD100::SensorData INIR2_CD100::getSensorData() const
-{
+bool INIR2_CD100::writeSettings(const Settings& userSettings) {
+
+}
+
+bool INIR2_CD100::readSettings() {
+    Settings tempSettings;
+
+    _serial->print("[");
+    _serial->print(CMD_READ_SETTINGS);
+    _serial->print("]");
+
+    // first read starting character [
+    uint32_t temp;
+    if (!readUint32(temp) || temp != START_CHAR) return false;
+    log[idxLog++] = "read start char [";
+
+    if (!readSettingsValues(tempSettings)) return false;
+    log[idxLog++] = "read settings values";
+    
+    if (!readUint32(temp) || temp != END_CHAR) return false;
+    log[idxLog++] = "read end char ]";
+    
+    if (!waitAck()) return false;
+    log[idxLog++] = "readSettings final AK";
+    
+    // TODO: perform crc
+    
+    _settings = tempSettings; // if everything successfull, overwrite settings
+    return true;
+}
+bool INIR2_CD100::readSettingsValues(Settings& tempSettings) {
+    
+        uint32_t temp;
+
+        if (!readUint32(temp)) return false;
+        tempSettings.sensor_type = temp*1;
+
+        if (!readUint32(temp)) return false;
+        tempSettings.gas_type = temp*1;
+
+        if (!readUint32(temp)) return false;
+        tempSettings.conc_range = temp*multiplier_conc;
+    
+        // ...  add all other setings
+        
+        return true;
+}
+
+INIR2_CD100::SensorData INIR2_CD100::getSensorData() const {
     return _data;
+}
+INIR2_CD100::Settings INIR2_CD100::getSensorSettings() const {
+    return _settings;
 }

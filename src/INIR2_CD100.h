@@ -7,12 +7,14 @@
 class INIR2_CD100
 {
 public:
-    static constexpr float multiplier_conc = 1e4f;
-    static constexpr float multiplier_coeff = 1e6f;
-    static constexpr float multiplier_avg = 1e6f;
-    static constexpr float multiplier_zero_span = 1e6f;
-    static constexpr float multiplier_offset = 1e4f;
-    static constexpr float multiplier_temp = 1e1f;
+    static constexpr uint32_t multiplier_conc = 1e4f;
+    static constexpr uint32_t multiplier_coeff = 1e6f;
+    static constexpr uint32_t multiplier_avg = 1e6f;
+    static constexpr uint32_t multiplier_zero_span = 1e6f;
+    static constexpr uint32_t multiplier_offset = 1e4f;
+    static constexpr uint32_t multiplier_temp = 1e1f;
+    String log[51];
+    int idxLog = 0;
     struct Settings
     {
         // read and write parameters
@@ -57,35 +59,39 @@ public:
     };
     struct SensorData   // TODO: check if all vars are really uint32
     {
-        uint32_t gas_ppm;
-        uint32_t faults;
-        uint32_t temperature;
-        uint32_t crc;
-        uint32_t crc_inv;
+        uint32_t gas_ppm = 0;
+        uint32_t faults = 0;
+        uint32_t temperature = 0;
+        uint32_t crc = 0;
+        uint32_t crc_inv = 0;
 
         // extra parameters used in ENGINEERING and ON-DEMAND mode
-        uint32_t refAvg;    // Reference 1 sec Average value
-        uint32_t activeAvg;
+        uint32_t refAvg = 0;    // Reference 1 sec Average value
+        uint32_t activeAvg = 0;
     };
 
     INIR2_CD100(HardwareSerial& serial);
     bool startup(unsigned long baud);
     bool setOnDemandMode();
     bool readData(uint32_t& ppm);
+    bool enterConfig();
     SensorData getSensorData() const;
+    Settings getSensorSettings() const;
+    bool writeSettings(const Settings& userSettings);
+    bool readSettings();
     float analogOutputValue(float DACvolts); // TODO: implement analog readout (see pg 22,23)
     
 private:
     HardwareSerial* _serial;
 
     SensorData _data;
+    Settings   _settings;
     
-    bool enterConfig();
     bool sendCommand(const char cmd);
-    bool waitAck(uint32_t timeout = 2500);
+    bool waitAck();
     bool readFrame(uint32_t& ppm);
-    uint32_t readUint32();
-    float readFloat32();
+    bool readUint32(uint32_t& value, uint32_t timeout = 2500);
+    bool readSettingsValues(Settings& tempSettings);
     uint32_t calcCRC(); // TODO: implement crc
 };
 
