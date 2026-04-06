@@ -31,10 +31,4 @@
 //#define CMD_MULTI_SENSOR_MODE 'S' // not yet implemented
 #define CMD_SINGLE_SENSOR_MODE 'T'
 
-#define AK 0x5B414B5D
-#define NA 0x5B4E415D
-
-#define START_CHAR 0x0000005B
-#define END_CHAR   0x0000005D
-
 #endif

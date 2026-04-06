@@ -4,6 +4,19 @@
 #include <Arduino.h>
 #include "INIR2_CD100_Commands.h"
 
+#define AK 0x5B414B5D
+#define NA 0x5B4E415D
+
+#define START_CHAR 0x0000005B
+#define END_CHAR   0x0000005D
+
+#define STATUS_NORMAL_MODE 1
+#define STATUS_ENGINEERING_MODE 2
+#define STATUS_ON_DEMAND_MODE 3
+#define STATUS_CONFIG_MODE 0
+
+#define SENSOR_PERIOD_MS 1000 // sensor updates data every ~1s
+
 class INIR2_CD100
 {
 public:
@@ -13,8 +26,13 @@ public:
     static constexpr uint32_t multiplier_zero_span = 1e6f;
     static constexpr uint32_t multiplier_offset = 1e4f;
     static constexpr uint32_t multiplier_temp = 1e1f;
+
+    uint8_t sensorStatus;
+    
+    // log comments to help in debugging
     String log[51];
     int idxLog = 0;
+
     struct Settings
     {
         // read and write parameters
@@ -71,9 +89,12 @@ public:
     };
 
     INIR2_CD100(HardwareSerial& serial);
-    bool startup(unsigned long baud);
+    bool startup();
+    bool setNormalMode();
+    bool setEngineeringMode();
     bool setOnDemandMode();
-    bool readData(uint32_t& ppm);
+    bool updateData();
+    bool requestData();
     bool enterConfig();
     SensorData getSensorData() const;
     Settings getSensorSettings() const;
@@ -88,10 +109,12 @@ private:
     Settings   _settings;
     
     bool sendCommand(const char cmd);
-    bool waitAck();
-    bool readFrame(uint32_t& ppm);
+    bool waitAck(uint32_t timeout = 1500);
+    bool waitForStartChar();
+    bool readDataFrame();
     bool readUint32(uint32_t& value, uint32_t timeout = 2500);
     bool readSettingsValues(Settings& tempSettings);
+    bool readSensorDataValues(SensorData& tempSensorData);
     uint32_t calcCRC(); // TODO: implement crc
 };
 
