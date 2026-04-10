@@ -116,6 +116,7 @@ private:
     bool readSettingsValues(Settings& tempSettings);
     bool readSensorDataValues(SensorData& tempSensorData);
     uint32_t calcCRC(); // TODO: implement crc
+    bool skipCRLF();
 };
 
 #endif

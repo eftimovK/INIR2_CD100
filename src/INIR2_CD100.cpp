@@ -26,14 +26,38 @@ bool INIR2_CD100::waitAck(uint32_t timeout) {
     // that expects [AK] back
 
     unsigned long start = millis();
-    uint32_t ackBytes = 0;
+    char buffer[9] = {0};
+    uint8_t bufferIdx = 0;
 
     while (millis() - start < timeout) {
-        if (_serial->available()) {
-            ackBytes = (ackBytes << 8) | _serial->read();  // shift in new byte
-            if (ackBytes == AK) return true;
+        while (_serial->available()) {
+
+            char c = _serial->read();
+            buffer[bufferIdx++] = c;
+
+            if (bufferIdx == 8) // read full hex code (8 bytes) 
+            {
+                uint32_t ackBytes = strtoul(buffer, nullptr, 16);
+                
+                //log[idxLog++] = "AKbuf= " + String(ackBytes);
+                
+                if (ackBytes == AK) { 
+                    return skipCRLF(); 
+                }
+                else if (ackBytes == NA) { 
+                    skipCRLF(); 
+                    return false; 
+        }
+                else {  // shift to left for new byte to come
+                    for (int i = 0; i < bufferIdx; i++) {
+                        buffer[i] = buffer[i+1];
+                    }
+                    bufferIdx--;
+                }
+            }
         }
     }
+    //log[idxLog++]="AK or NA not found (timeout)";
     return false;
 }
 
@@ -53,7 +77,7 @@ bool INIR2_CD100::startup() {
     return true;
 }
 
-bool INIR2_CD100::writeSettings(const Settings& userSettings) {
+bool INIR2_CD100::writeSettings(const Settings& userSettings) { // TODO: implement fcn
 
 }
 
@@ -116,6 +140,8 @@ bool INIR2_CD100::setOnDemandMode()
  ********************************
 */
 
+// TODO: fix problem of not updating to the latest values (case: updateRate < sensorRate)
+// maybe not an issue, since the ard. buffer is small (64 bytes?), it contains the latest 2-3 cycles
 bool INIR2_CD100::updateData() {
     
     if (sensorStatus == STATUS_NORMAL_MODE || sensorStatus == STATUS_ENGINEERING_MODE) {
@@ -130,19 +156,19 @@ bool INIR2_CD100::requestData() {
 
 bool INIR2_CD100::readUint32(uint32_t& value, uint32_t timeout)
 {
-    uint8_t buffer[4];
+    uint8_t buffer[9] = {0};
 
-    _serial->setTimeout(timeout);
-    size_t n = _serial->readBytes(buffer, 4);
+    _serial->setTimeout(timeout);   // TODO: set timeout back to default? or define an universal timeout only once at startup
+    size_t n = _serial->readBytes(buffer, 8);
 
-    if (n != 4) return false;
+    if (n != 8) return false;
 
-    value = ((uint32_t)buffer[0] << 24) |
-            ((uint32_t)buffer[1] << 16) |
-            ((uint32_t)buffer[2] << 8)  |
-            ((uint32_t)buffer[3]);
+    value = strtoul(buffer, nullptr, 16);
 
-    return true;
+    //log[idxLog++] = "readbytes converted value : " + String(value);
+
+    // ignore cr & lf at the end of each uint32    
+    return skipCRLF();
 }
 
 bool INIR2_CD100::readDataFrame() {
@@ -169,7 +195,9 @@ bool INIR2_CD100::readDataFrame() {
 
 bool INIR2_CD100::readSensorDataValues(SensorData& tempSensorData) {
     
-    uint32_t temp;
+    uint32_t temp = 42;
+
+    // TODO: add correct multipliers
 
     if (!readUint32(temp)) return false;
     tempSensorData.gas_ppm = temp*1;
@@ -178,7 +206,7 @@ bool INIR2_CD100::readSensorDataValues(SensorData& tempSensorData) {
     if (!readUint32(temp)) return false;
     tempSensorData.temperature = temp*1;
     
-    // engineering and on-demand mode have two extra parameters
+    // engineering and on-demand mode have two extra parameters // TODO: use this fcn for on-demand mode too
     if(sensorStatus == STATUS_ENGINEERING_MODE)
     {
         if (!readUint32(temp)) return false;
@@ -205,21 +233,21 @@ bool INIR2_CD100::readSettings() {
     _serial->print("[");
     _serial->print(CMD_READ_SETTINGS);
     _serial->print("]");
-    log[idxLog++] = "sent readSettings cmd";
+    //log[idxLog++] = "sent readSettings cmd";
 
     // first read starting character [
     uint32_t temp;
     if (!readUint32(temp) || temp != START_CHAR) return false;
-    log[idxLog++] = "read start char [";
+    //log[idxLog++] = "read start char [";
 
     if (!readSettingsValues(tempSettings)) return false;
-    log[idxLog++] = "read settings values";
+    //log[idxLog++] = "read settings values";
     
     if (!readUint32(temp) || temp != END_CHAR) return false;
-    log[idxLog++] = "read end char ]";
+    //log[idxLog++] = "read end char ]";
     
     if (!waitAck()) return false;   // final [AK] refers to the readSettings cmd [I]
-    log[idxLog++] = "readSettings final AK";
+    //log[idxLog++] = "readSettings final AK";
     
     // TODO: perform crc
     
@@ -239,7 +267,7 @@ bool INIR2_CD100::readSettingsValues(Settings& tempSettings) {
         if (!readUint32(temp)) return false;
         tempSettings.conc_range = temp*multiplier_conc;
     
-        // ...  add all other setings
+        // ... TODO: add all other setings
         
         return true;
 }
@@ -250,21 +278,44 @@ bool INIR2_CD100::readSettingsValues(Settings& tempSettings) {
  ********************************
 */
 
+bool INIR2_CD100::skipCRLF() // only call after successfully reading 4 bytes
+{
+    char buf[2];
+    int bytesRead = _serial->readBytes(buf, 2);    // readBytes contains a timeout if the byte hasn't arrived!
+                                                   // otherwise use read() ?
+    return bytesRead;
+}
+
 bool INIR2_CD100::waitForStartChar() {
     
-    uint32_t buffer = 0;
     unsigned long start = millis();
-    bool logTmp = 0;
+    char buffer[8] = {0};
+    uint8_t bufferIdx = 0;
 
-    while (millis() - start < 1.75*SENSOR_PERIOD_MS) {
-        if (_serial->available()) {            
-            buffer = (buffer << 8) | _serial->read();  // shift in new byte
-            if (buffer == START_CHAR) return true;
+
+    while (millis() - start < 1.75*SENSOR_PERIOD_MS) {  // TODO: fix hard-coded timeout value?
+        while (_serial->available()) {
             
-            //log[idxLog++] = "buf= " + String(buffer);
+            char c = _serial->read();
+            buffer[bufferIdx++] = c;
+
+            if (bufferIdx == 8) // read full hex code (8 bytes) 
+            {
+                uint32_t startCharBytes = strtoul(buffer, nullptr, 16);
+                
+                if (startCharBytes == START_CHAR) { 
+                    return skipCRLF(); 
+                }
+                else {  // shift to left for new byte to come
+                    for (int i = 0; i < bufferIdx; i++) {
+                        buffer[i] = buffer[i+1];
+                    }
+                    bufferIdx--;
         }
     }
-    //log[idxLog++] = "waitStartChar timeout";
+        }
+    }
+    log[idxLog++] = "waitStartChar timeout";
     return false; // timeout
 }
 
