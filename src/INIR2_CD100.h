@@ -6,6 +6,8 @@
 
 #define AK 0x5B414B5D
 #define NA 0x5B4E415D
+#define CR 0x0A
+#define LF 0x0D
 
 #define START_CHAR 0x0000005B
 #define END_CHAR   0x0000005D
@@ -88,22 +90,25 @@ public:
         uint32_t activeAvg = 0;
     };
 
-    INIR2_CD100(HardwareSerial& serial);
+    INIR2_CD100(HardwareSerial& serial, Stream* debugSerial = nullptr);
     bool startup();
     bool setNormalMode();
     bool setEngineeringMode();
     bool setOnDemandMode();
     bool updateData();
     bool requestData();
+    bool softReset();
     bool enterConfig();
     SensorData getSensorData() const;
     Settings getSensorSettings() const;
     bool writeSettings(const Settings& userSettings);
     bool readSettings();
     float analogOutputValue(float DACvolts); // TODO: implement analog readout (see pg 22,23)
+    float CO2_percent(); 
     
 private:
     HardwareSerial* _serial;
+    Stream* _debug;
 
     SensorData _data;
     Settings   _settings;
@@ -112,11 +117,12 @@ private:
     bool waitAck(uint32_t timeout = 1500);
     bool waitForStartChar();
     bool readDataFrame();
-    bool readUint32(uint32_t& value, uint32_t timeout = 2500);
+    bool readUint32(uint32_t& value, uint32_t timeout = 1.5*SENSOR_PERIOD_MS);
     bool readSettingsValues(Settings& tempSettings);
     bool readSensorDataValues(SensorData& tempSensorData);
     uint32_t calcCRC(); // TODO: implement crc
     bool skipCRLF();
+    void emptyBuffer();
 };
 
 #endif

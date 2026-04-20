@@ -1,7 +1,9 @@
 #include "INIR2_CD100.h"
 
-INIR2_CD100::INIR2_CD100(HardwareSerial& serial)
-: _serial(&serial) {}
+INIR2_CD100::INIR2_CD100(HardwareSerial& serial, Stream* debugSerial)
+: _serial(&serial),
+  _debug(debugSerial)
+  {}
 
 
 /*
@@ -47,9 +49,9 @@ bool INIR2_CD100::waitAck(uint32_t timeout) {
                 else if (ackBytes == NA) { 
                     skipCRLF(); 
                     return false; 
-        }
+                }
                 else {  // shift to left for new byte to come
-                    for (int i = 0; i < bufferIdx; i++) {
+                    for (int i = 0; i < bufferIdx-1; i++) {
                         buffer[i] = buffer[i+1];
                     }
                     bufferIdx--;
@@ -92,6 +94,13 @@ bool INIR2_CD100::enterConfig()
     if (!sendCommand(CMD_ENTER_CONFIG)) return false;
 
     sensorStatus = STATUS_CONFIG_MODE;
+    return true;
+}
+
+bool INIR2_CD100::softReset()
+{
+    if (!sendCommand(CMD_RESET_SOFTWARE)) return false;
+
     return true;
 }
 
@@ -147,45 +156,75 @@ bool INIR2_CD100::updateData() {
     if (sensorStatus == STATUS_NORMAL_MODE || sensorStatus == STATUS_ENGINEERING_MODE) {
         return readDataFrame();
     }
+    else if (sensorStatus == STATUS_ON_DEMAND_MODE) {
+        return requestData();
+    }
 }
 
 bool INIR2_CD100::requestData() {
     // read data and actively wait for reply
     // implement once checked if on-demand mode is possible
+
+    /*
+    if (!sendCommand(CMD_REQUEST_DATA)) return false;
+    return readDataFrame();    
+    */
 }
 
 bool INIR2_CD100::readUint32(uint32_t& value, uint32_t timeout)
 {
-    uint8_t buffer[9] = {0};
+    char buffer[9] = {0};
 
     _serial->setTimeout(timeout);   // TODO: set timeout back to default? or define an universal timeout only once at startup
     size_t n = _serial->readBytes(buffer, 8);
 
-    if (n != 8) return false;
+    if (n < 8)
+    {
+        if (_debug) {
+            _debug->print("\n______readBytes buffer smaller than (hex encoded) uint32:\t");
+        }
+        return false;
+    }
 
     value = strtoul(buffer, nullptr, 16);
-
-    //log[idxLog++] = "readbytes converted value : " + String(value);
+    
+    if (_debug) {
+        _debug->print("\n______readBytes buffer value:\t");
+        _debug->print(String(buffer) + "(hex)\t");
+        _debug->println(String(value) + "(dec)");
+    }
 
     // ignore cr & lf at the end of each uint32    
     return skipCRLF();
 }
 
 bool INIR2_CD100::readDataFrame() {
-       
+    
     //log[idxLog++] = "start read dataFrame";
     // as the fcn can be called in the middle of the data transfer
     // first we need to find the starting character
+    
+    emptyBuffer();  // essential when attempting to read in middle of transfer
+    
     if (!waitForStartChar()) return false;
+    if (_debug) {
+        _debug->println("\n______start char read success");
+    }
 
     SensorData tempSensorData;
     uint32_t temp;
 
     if (!readSensorDataValues(tempSensorData)) return false;
     //log[idxLog++] = "read SensorData values";
+    if (_debug) {
+        _debug->println("\n______SensorData values read success");
+    }
     
     if (!readUint32(temp) || temp != END_CHAR) return false;
     //log[idxLog++] = "read end char in dataFrame";
+    if (_debug) {
+        _debug->println("\n______end char read success");
+    }
     
     // TODO: perform crc
     
@@ -278,22 +317,24 @@ bool INIR2_CD100::readSettingsValues(Settings& tempSettings) {
  ********************************
 */
 
-bool INIR2_CD100::skipCRLF() // only call after successfully reading 4 bytes
+bool INIR2_CD100::skipCRLF() // only call after successfully reading uint32
 {
     char buf[2];
     int bytesRead = _serial->readBytes(buf, 2);    // readBytes contains a timeout if the byte hasn't arrived!
                                                    // otherwise use read() ?
-    return bytesRead;
+    if (bytesRead != 2) return false;
+
+    return (buf[0] == CR && buf[1] == LF);
 }
 
 bool INIR2_CD100::waitForStartChar() {
     
     unsigned long start = millis();
-    char buffer[8] = {0};
+    char buffer[9] = {0};
     uint8_t bufferIdx = 0;
 
 
-    while (millis() - start < 1.75*SENSOR_PERIOD_MS) {  // TODO: fix hard-coded timeout value?
+    while (millis() - start < 1.5*SENSOR_PERIOD_MS) {  // TODO: fix hard-coded timeout value?
         while (_serial->available()) {
             
             char c = _serial->read();
@@ -304,19 +345,36 @@ bool INIR2_CD100::waitForStartChar() {
                 uint32_t startCharBytes = strtoul(buffer, nullptr, 16);
                 
                 if (startCharBytes == START_CHAR) { 
+                    if (_debug) {
+                        _debug->print("\n______startCharBytes buffer value:\t");
+                        _debug->print(String(buffer) + "(hex)\t");
+                        _debug->println(String(startCharBytes) + "(dec)");
+                    }
                     return skipCRLF(); 
                 }
                 else {  // shift to left for new byte to come
-                    for (int i = 0; i < bufferIdx; i++) {
+                    for (int i = 0; i < bufferIdx-1; i++) {
                         buffer[i] = buffer[i+1];
                     }
                     bufferIdx--;
+                }
+            }
         }
     }
-        }
+    if (_debug) {
+        _debug->print("waitStartChar timeout");
     }
-    log[idxLog++] = "waitStartChar timeout";
     return false; // timeout
+}
+
+void INIR2_CD100::emptyBuffer() {
+    while (_serial->available()) 
+        _serial->read();
+}
+
+float INIR2_CD100::CO2_percent() {
+    const float MAX_PPM = 1000000.0;
+    return (_data.gas_ppm / MAX_PPM) * 100.0;
 }
 
 INIR2_CD100::SensorData INIR2_CD100::getSensorData() const {
